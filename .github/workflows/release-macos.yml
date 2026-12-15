@@ -1,0 +1,41 @@
+name: macOS release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install numpy pyinstaller ziglang
+      - name: Prepare bundled compiler
+        run: .venv/bin/python tools/make_toolchain.py
+      - name: Run checks
+        run: |
+          .venv/bin/python tools/check_i18n.py
+          .venv/bin/python tools/buildtest.py
+      - name: Build macOS app
+        run: .venv/bin/python tools/make_exe.py
+      - name: Create checksum
+        run: shasum -a 256 dist/RobotEmulator-macos.zip > dist/RobotEmulator-macos.zip.sha256
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME"
+          dist/RobotEmulator-macos.zip
+          dist/RobotEmulator-macos.zip.sha256
+          --title "Robot Emulator $GITHUB_REF_NAME"
+          --generate-notes

@@ -43,7 +43,8 @@ if not archive.is_file() or not idfile.is_file() or idfile.read_text() != tag:
 print(f"runtime.zip: {archive.stat().st_size / 1e6:.0f} MB")
 
 # settings without anything from this computer
-cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+config = ROOT / "config.json"
+cfg = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
 cfg.update(sketch="", language="auto", arduino_cli=None, gxx=None)
 (WORK / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
