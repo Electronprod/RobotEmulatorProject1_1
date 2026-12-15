@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Existing release tag to build (for example v1.0.0)
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -13,6 +19,8 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag_name || github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -33,9 +41,10 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
         run: >-
-          gh release create "$GITHUB_REF_NAME"
+          gh release create "$RELEASE_TAG"
           dist/RobotEmulator-macos.zip
           dist/RobotEmulator-macos.zip.sha256
-          --title "Robot Emulator $GITHUB_REF_NAME"
+          --title "Robot Emulator $RELEASE_TAG"
           --generate-notes
