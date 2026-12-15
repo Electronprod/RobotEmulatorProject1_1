@@ -1,0 +1,15 @@
+{
+ "arena": {
+  "width_cm": 300,
+  "height_cm": 200,
+  "walls": true
+ },
+ "line_width_cm": 1.9,
+ "start": {
+  "x": 150.0,
+  "y": 100.0,
+  "heading_deg": 90.0
+ },
+ "lines": [],
+ "obstacles": []
+}
