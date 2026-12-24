@@ -1,170 +1,128 @@
-# Эмулятор робота (Adafruit Feather M0 + WiFi)
+# Robot Emulator (Adafruit Feather M0 + WiFi)
 
-Окно с роботом на поле: линия, препятствия, 4 мотора mecanum, 2 ИК-датчика линии, ультразвуковой дальномер.
-Ваш `.ino` компилируется **под ПК** с подменённым Arduino API и работает как настоящая прошивка:
-`setup()/loop()`, `millis()`, `Serial`, `analogRead/Write`, `pulseIn`, а WiFi101 (`WiFiServer`, `WiFiClient`, `WiFiUDP`) — на настоящих сокетах компьютера.
-Поэтому Java-программа (или встроенный пульт) подключается к эмулятору по TCP так же, как к роботу.
+A robot-on-a-field simulator with a line, obstacles, four mecanum motors, two infrared line sensors, and an ultrasonic rangefinder.
+Your `.ino` sketch is compiled **for the PC** against a substitute Arduino API and runs like real firmware:
+`setup()/loop()`, `millis()`, `Serial`, `analogRead/Write`, `pulseIn`, and WiFi101 (`WiFiServer`, `WiFiClient`, `WiFiUDP`) using the computer's real sockets.
+This lets a Java program (or the built-in controller) connect to the emulator over TCP just as it would to the robot.
 
-## Приложение для Windows (ничего ставить не нужно)
+## What is and is not emulated
 
-`dist\RobotEmulator\`: `RobotEmulator.exe` и папка `worlds` рядом. Внутри Python, эмулятор и компилятор C++; интернет не нужен,
-`.ino` никуда не отправляется. Отдавайте папку целиком, уровни можно править и добавлять.
+- ✅ Arduino API, `String`, `Serial`, `Print/Stream`, `IPAddress`, `attachInterrupt` (polled between `loop()` iterations), `Servo`, and WiFi101 (TCP/UDP).
+- ✅ Third-party libraries that use only the Arduino API can be built from `Documents\Arduino\libraries`.
+- ⚠️ `Wire`/`SPI` are stubs: there are no devices on the buses (I2C responds with NACK).
+- ❌ Direct access to SAMD21 registers (`PORT->`, `REG_…`, `TCC…`, DMA) and libraries that use them will not compile.
+- ⚠️ Timing is approximate: `loop()` is limited to about 20,000 calls/s (`max_loop_hz`), and `pulseIn` blocks for the echo duration as it does on real hardware.
+  Physics is simplified: it is suitable for checking logic, but PID coefficients still need tuning on the robot.
 
-- При первой сборке скетча компилятор один раз распаковывается в `%LOCALAPPDATA%\RobotEmulator` (около 230 МБ). Там же сохранённые настройки;
-  папку можно удалить, она создастся снова. Если путь не латинский или длинный — в `C:\ProgramData\RobotEmulator-…`.
-- Свои параметры робота: положите рядом с `.exe` файл `config.json` (только нужные разделы, например `"robot"`).
-- Сторонние библиотеки Arduino подключаются, только если на компьютере есть `arduino-cli`; WiFi101, SPI, Wire и Servo встроены.
+Code can detect the emulator with `#ifdef ROBOT_EMULATOR`.
 
-Пересобрать после изменений:
+## Multiple files in a sketch
 
-```powershell
-python tools\make_toolchain.py
-```
+All `.ino` files in the folder, adjacent `.cpp`/`.c` files, and everything under `src/` are built. Functions from any `.ino` are visible in all the others.
+As in the Arduino IDE, variables and types must be declared before use: the `.ino` matching the folder name is processed first, followed by the remaining files in alphabetical order.
+Shared types are best placed in `.h` files.
 
-```powershell
-python tools\make_exe.py
-```
 
-Первая команда нужна один раз (берёт компилятор из MSYS2), вторая делает `.exe`.
-Внутри лежат программы GCC и binutils (GPL); их лицензии — в `toolchain\share\licenses` распакованной папки.
+## How to install
+0. Download an archive for your OS
+1. Unzip the archive
+2. Run an executable file (.exe on windows, .app on macOS)
+3. Select language (in the selector shown on the screenshot below)
+4. Select the .ino folder (the folder, where .ino files are stored)
+5. Enjoy!
 
-## macOS
+### macOS troubles
+The app was compiled using GitHub Actions Intel Mac (I don't have a Mac), so, you may need to recompile it for Apple Silicon chip (or use Rosetta).
+The app is not signed or notarized, so macOS may require approval under “System Settings → Privacy & Security” on first launch.
 
-Архив приложения для macOS публикуется в GitHub Releases как `RobotEmulator-macos.zip`.
-Сборка запускается автоматически при публикации git-тега вида `v*`: GitHub Actions собирает приложение
-на Intel Mac и прикладывает архив к релизу. Архив рассчитан на Intel и Apple Silicon с Rosetta; приложение
-не подписано и не нотаризовано, поэтому при первом запуске macOS может потребовать разрешение в
-«Системные настройки → Конфиденциальность и безопасность».
+![alt text](lang_selector.png)
 
-Инструкции для проверки приложения на Mac — `MACOS_AGENT.md`.
+## Connecting your Java program
+The emulator listens on `127.0.0.1:5000`.
 
-## Запуск из исходников
+## Window
 
-```powershell
-python -m emulator
-```
+- **Field**: drag the robot with the mouse; right-click or use the wheel to rotate it.
+  Tools: “Line” (click to add points, double-click to finish, click near the first point to close), “Obstacle ▭/◯” (drag), and “Delete” (click).
+  “Start = here” saves the robot's current position as the start position. Worlds are saved as JSON in `worlds/`; the “World” dropdown lists every world in that folder.
+- **Sketch**: “Build and run”, “Reset” (restart without rebuilding, like the RESET button), “Stop”, and “Pause” (sketch time pauses too).
+  When auto-build is enabled, the sketch is rebuilt as soon as you save the `.ino`.
+- **Controller** — a TCP client using the same protocol as the Java program: W/S — forward/back, A/D — strafe, Q/E — rotate, Space — stop; releasing a key sends `X`, and `P` is sent every 300 ms. Buttons `M 1`, `M 0`, `G`, `C`, and a field for any command are also available.
+- **Plotter** — like the Arduino IDE Serial Plotter: each Serial line advances the X axis. Supports `12 34 -7`, `12,34,-7`, tabs, `left:512,right:480`, `a:1 b:2`, and labels with spaces such as `IR L raw: 90  US: 12` (fields are separated by a comma, tab, `|`, or two spaces). Ordinary text is ignored. Series can be hidden with checkboxes; pause, clear, point count, and “Separate window” controls are available. The plot is cleared when a sketch starts.
+  If the sketch prints on every `loop()` iteration (thousands of lines per second), the plotter shows the stream rate and estimates how many seconds fit on screen; the Serial field then shows only recent lines to keep the window responsive.
+  Duplicate labels on one line are kept separate: the second gets the suffix ` (2)`.
+- **Serial** — serial monitor (output and input); **Pins** — state of each pin; **Log** — build output and emulator messages.
 
-или двойной клик по `run_emulator.pyw` (без консоли) / `run.bat`.
-Можно сразу указать папку скетча: `python -m emulator "C:\путь\к\Robot"`.
+On the field, green wheels indicate forward and red indicate reverse; the infrared sensor fill shows what it “sees” and its outline turns red when the digital output is 1; the dashed line is the ultrasonic beam, with a dot at the reflection point; the orange line is the robot's trail; a red outline around the robot indicates a collision.
 
-При старте эмулятор сам собирает и запускает скетч из `config.json` → `sketch`.
-Папка скетча **только читается**: всё, что получается при сборке, кладётся в `build/`.
+## Built-in worlds
 
-Что используется (ничего доустанавливать не нужно):
-- `arduino-cli` из Arduino IDE — препроцессор Arduino (прототипы функций, склейка .ino);
-- `g++` из MSYS2 (`C:\Program Files\msys64\ucrt64`) — сборка под Windows;
-- Python 3 + tkinter + numpy.
+The default field is 300 × 200 cm, with a 1.9 cm line. At the start, the robot is positioned so its infrared sensors are on either side of the line.
 
-## Окно
-
-- **Поле**: тяните робота мышью; правая кнопка или колесо — поворот.
-  Инструменты: «Линия» (клики — точки, двойной клик — закончить, рядом с первой точкой — замкнуть), «Препятствие ▭/◯» (тянуть), «Удалить» (клик).
-  «Старт = здесь» запоминает текущую позицию робота как стартовую. Миры сохраняются в JSON (`worlds/`);
-  выпадающий список «Мир» показывает все миры из этой папки.
-- **Скетч**: «Собрать и запустить», «Reset» (перезапуск без пересборки, как кнопка RESET), «Стоп», «Пауза» (время скетча тоже стоит).
-  При включённой галочке скетч пересобирается автоматически, как только вы сохраните `.ino`.
-- **Пульт** — TCP-клиент с тем же протоколом, что у Java-программы: W/S — вперёд/назад, A/D — вбок, Q/E — поворот, пробел — стоп;
-  отпускание клавиши отправляет `X`, каждые 300 мс отправляется `P`. Кнопки `M 1`, `M 0`, `G`, `C` и поле для любой команды.
-- **График** — Serial Plotter, как в Arduino IDE: каждая строка Serial — шаг по оси X. Понимает
-  `12 34 -7`, `12,34,-7`, табуляцию, `left:512,right:480`, `a:1 b:2` и подписи с пробелами вроде `IR L raw: 90  US: 12`
-  (поля разделяются запятой, табом, `|` или двумя пробелами). Обычный текст игнорируется. Серии можно скрывать галочками,
-  есть пауза, очистка, выбор числа точек и кнопка «В отдельном окне». При запуске скетча график очищается.
-  Если скетч печатает на каждом проходе `loop()` (тысячи строк в секунду), график покажет скорость потока и подскажет,
-  сколько секунд помещается на экране; поле Serial в этом случае показывает только свежие строки, чтобы окно не зависало.
-  Одинаковые подписи в одной строке не сливаются: вторая получает суффикс ` (2)`.
-- **Serial** — монитор порта (вывод и ввод), **Пины** — состояние каждого пина, **Журнал** — сборка и сообщения эмулятора.
-
-На поле: колёса зелёные — вперёд, красные — назад; ИК-датчик закрашен тем, что он «видит», обводка красная, когда цифровой выход = 1;
-пунктир — луч ультразвука, точка — место отражения; оранжевая линия — след робота; красная обводка робота — столкновение.
-
-## Языки
-
-English, Русский, Ελληνικά, العربية — список «Язык» справа вверху. Переключается на ходу, скетч продолжает работать; выбор запоминается.
-Для арабского окно зеркальное. Язык по умолчанию — `language` в `config.json` (`ru`, `en`, `el`, `ar` или `auto` — как в системе).
-Тексты лежат в `emulator/i18n.py`, полноту проверяет `python tools\check_i18n.py`.
-Сообщения компилятора и строки `[emu]` в журнале остаются на английском.
-
-## Готовые миры
-
-Поле по умолчанию 300 × 200 см, линия 1,9 см. Робот на старте стоит так, что ИК-датчики — по обе стороны линии.
-
-| Мир | Что проверяет |
+| World | What it tests |
 |---|---|
-| `oval`, `curvy`, `straight`, `empty` | базовые: овал с коробкой, извилистая трасса, прямая с препятствием, пустое поле |
-| `lf_corners` | острые углы без скругления: 90° и 45°, повороты в обе стороны |
-| `lf_zigzag` | зигзаг, каждый следующий угол острее (51° → 14°) |
-| `lf_waves` | волна, которая становится всё короче и круче — где ПИД начинает срываться |
-| `lf_spiral` | спираль с радиусом 85 → 15 см — минимальный радиус, который держит робот |
-| `lf_figure8` | восьмёрка: линия пересекает сама себя, оба датчика одновременно видят чёрное |
-| `lf_gaps` | разрывы линии 4, 6, 7, 9 и 13 см (четыре из пяти — в поворотах) |
-| `lf_junctions` | Т-перекрёстки, тупиковые ответвления, перекрёсток, развилка, которая снова сходится |
-| `lf_obstacles` | препятствия прямо на линии (аварийная остановка во время следования) и рядом с ней (на них останавливаться не нужно) |
-| `maze_small`, `maze_big` | лабиринты из стен (коридор 48 см), один путь к финишу; `maze_big` — 450 × 300 см |
-| `maze_loops` | лабиринт из стен с петлями — правило «держись правой стены» находит не все пути |
-| `line_maze`, `line_maze_loops` | лабиринт из линий с тупиками и перекрёстками; второй — 360 × 225 см и с петлями |
+| `oval`, `curvy`, `straight`, `empty` | Basics: oval with a box, winding track, straight track with an obstacle, and empty field |
+| `lf_corners` | Sharp, unrounded 90° and 45° corners, turning in both directions |
+| `lf_zigzag` | Zigzag with each successive turn sharper (51° → 14°) |
+| `lf_waves` | Waves that get shorter and steeper — where PID control starts to lose the line |
+| `lf_spiral` | Spiral radius from 85 to 15 cm — the smallest radius the robot can handle |
+| `lf_figure8` | Figure eight: the line crosses itself, and both sensors see black at the same time |
+| `lf_gaps` | Line gaps of 4, 6, 7, 9, and 13 cm (four of the five are on turns) |
+| `lf_junctions` | T-junctions, dead-end branches, a crossing, and a fork that rejoins |
+| `lf_obstacles` | Obstacles on the line (emergency stop while following) and beside it (the robot should not stop for them) |
+| `maze_small`, `maze_big` | Wall mazes (48 cm corridors), one route to the finish; `maze_big` is 450 × 300 cm |
+| `maze_loops` | Wall maze with loops — the “keep right” rule does not find every route |
+| `line_maze`, `line_maze_loops` | Line mazes with dead ends and crossings; the latter is 360 × 225 cm and contains loops |
 
-В лабиринтах старт в левом нижнем углу, финиш — чёрный квадрат в правом верхнем (его видят ИК-датчики).
-Миры генерирует `python tools\make_worlds.py` (лабиринты случайные, но всегда одинаковые); свои миры рисуйте прямо в окне и сохраняйте.
+In mazes, the start is in the lower-left corner and the finish is the black square in the upper-right (visible to the infrared sensors).
+Worlds are generated by `python tools\make_worlds.py` (mazes are random but reproducible); draw and save your own worlds in the window.
 
-## Подключение вашей Java-программы
+## Project structure
 
-Эмулятор слушает `127.0.0.1:5000`. В Java-коде сейчас жёстко прописан `192.168.1.1`
-(`RobotManagementService`: `new Robot("192.168.1.1")`). Варианты:
+```
+core/          Arduino API for PC (C++): Arduino.h, WString, Print/Stream, WiFi101, Servo, SPI/Wire stubs
+  emu_shm.h    shared memory between the sketch and simulator (pins, sensors)
+emulator/      Python: builder.py (build), sim.py (physics and sensors), sim_link.py (process + shared memory), plotter.py (plotter), i18n.py (languages), paths.py (directories), ui_platform.py (platform differences), app.py (window)
+worlds/        worlds: basic, lf_* (line following), maze_* and line_maze* (mazes)
+tools/         selftest.py, gui_smoke.py, make_worlds.py, check_i18n.py, make_toolchain.py, make_exe.py, buildtest.py
+```
 
-1. Для тестов поменять адрес на `"127.0.0.1"` (например, читать его из `System.getProperty("robot.host", "192.168.1.1")`
-   и запускать с `-Drobot.host=127.0.0.1`).
-2. Или ничего не менять в Java: добавить адрес `192.168.1.1` на сетевой адаптер-заглушку (Microsoft KM-TEST Loopback, нужны права администратора)
-   и в `config.json` указать `"network": {"bind": "192.168.1.1", "local_ip": "192.168.1.1"}`. Не делайте так, если ваш домашний роутер сам имеет адрес 192.168.1.1.
+## Robot configuration — `config.json` → `robot`
 
-К скетчу может быть подключён только один клиент: либо Java-программа, либо встроенный пульт.
-
-## Настройка робота — `config.json` → `robot`
-
-| Параметр | Смысл |
+| Parameter | Meaning |
 |---|---|
-| `motors` | пины PWM/DIR каждого колеса (`"A4"` тоже можно), `invert` — если мотор крутится не в ту сторону |
-| `drive` | `"mecanum"` или `"differential"` |
-| `max_wheel_speed_cm_s`, `pwm_deadband`, `motor_time_constant_s` | скорость колеса при PWM 255, PWM, ниже которого мотор стоит, инерция |
-| `ir_sensors` | положение датчиков относительно центра (x — вперёд, y — влево, см) и их пины |
-| `ir_model` | значение `analogRead` на полу (`white`) и на линии (`black`), шум, порог цифрового выхода |
-| `ultrasonic` | пины TRIG/ECHO, положение, дальность, ширина луча |
+| `motors` | PWM/DIR pins for each wheel (`"A4"` is also supported); use `invert` if a motor spins the wrong way |
+| `drive` | `"mecanum"` or `"differential"` |
+| `max_wheel_speed_cm_s`, `pwm_deadband`, `motor_time_constant_s` | wheel speed at PWM 255, PWM below which a motor is stopped, and inertia |
+| `ir_sensors` | sensor positions relative to the center (x — forward, y — left, cm) and their pins |
+| `ir_model` | `analogRead` values for the floor (`white`) and line (`black`), noise, and digital output threshold |
+| `ultrasonic` | TRIG/ECHO pins, position, range, and beam width |
 
-Значения ИК взяты с настоящего робота: пол ≈ 27, линия ≈ 200 (`white`, `black`). Шум (2) и порог цифрового выхода (113) — догадка. Подставьте измеренную скорость,
-и эмулятор будет ближе к реальности.
+The infrared values are based on the real robot: floor ≈ 27, line ≈ 200 (`white`, `black`). Noise (2) and the digital output threshold (113) are estimates. Enter the measured speed to make the emulator more realistic.
 
-## Что эмулируется, а что нет
-
-- ✅ Arduino API, `String`, `Serial`, `Print/Stream`, `IPAddress`, `attachInterrupt` (опрос между итерациями `loop()`), `Servo`, WiFi101 (TCP/UDP).
-- ✅ Сторонние библиотеки, которые работают только через Arduino API, собираются из `Documents\Arduino\libraries`.
-- ⚠️ `Wire`/`SPI` — заглушки: устройств на шинах нет (I2C отвечает NACK).
-- ❌ Прямой доступ к регистрам SAMD21 (`PORT->`, `REG_…`, `TCC…`, DMA) и библиотеки на нём — не скомпилируются.
-- ⚠️ Тайминги примерные: `loop()` ограничен ~20 000 вызовов/с (`max_loop_hz`), `pulseIn` блокирует на время эха, как настоящий.
-  Физика упрощённая: проверяет логику, но коэффициенты ПИД всё равно придётся донастроить на роботе.
-
-В коде можно отличить эмулятор от платы: `#ifdef ROBOT_EMULATOR`.
-
-## Несколько файлов в скетче
-
-Собираются все `.ino` из папки, `.cpp`/`.c` рядом с ними и всё внутри `src/`. Функции из любого `.ino` видны во всех остальных.
-Как и в Arduino IDE, переменные и типы должны быть объявлены раньше, чем используются: сначала идёт `.ino` с именем папки, потом остальные по алфавиту.
-Общие типы удобнее держать в `.h`.
-
-## Проверка
+## Testing
 
 ```powershell
 python tools\selftest.py
 ```
 
-Без окна: собирает скетч, ездит по TCP-командам, проверяет датчики, сторожевой таймер и аварийную остановку перед препятствием.
+Runs without a window: builds the sketch, sends TCP commands, and tests the sensors, watchdog timer, and emergency stop before an obstacle.
 
-`python tools\buildtest.py` проверяет сборку скетчей из нескольких файлов.
+`python tools\buildtest.py` checks that multi-file sketches build.
 
-## Устройство
+## Running from source
 
+```powershell
+python -m emulator
 ```
-core/          Arduino API для ПК (C++): Arduino.h, WString, Print/Stream, WiFi101, Servo, SPI/Wire-заглушки
-  emu_shm.h    общая память «скетч ⇄ симулятор» (пины, датчики)
-emulator/      Python: builder.py (сборка), sim.py (физика и датчики), sim_link.py (процесс + общая память), plotter.py (график), i18n.py (языки), paths.py (папки), ui_platform.py (отличия систем), app.py (окно)
-worlds/        миры: базовые, lf_* (следование по линии), maze_* и line_maze* (лабиринты)
-tools/         selftest.py, gui_smoke.py, make_worlds.py, check_i18n.py, make_toolchain.py, make_exe.py, buildtest.py
-```
+
+Or double-click `run_emulator.pyw` (without a console) or `run.bat`.
+You can specify a sketch folder on launch: `python -m emulator "C:\path\to\Robot"`.
+
+At startup, the emulator builds and runs the sketch from `config.json` → `sketch`.
+The sketch folder is **read-only**: all build output is placed in `build/`.
+
+Requirements (nothing else needs to be installed):
+- `arduino-cli` from the Arduino IDE — Arduino preprocessor (function prototypes and `.ino` concatenation);
+- `g++` from MSYS2 (`C:\Program Files\msys64\ucrt64`) — builds for Windows;
+- Python 3 + tkinter + numpy.
